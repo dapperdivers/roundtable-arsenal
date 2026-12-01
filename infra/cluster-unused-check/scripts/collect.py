@@ -408,7 +408,7 @@ def check_vpa_sizing(data, floor_bytes):
             target = parse_quantity((rec.get("target") or {}).get("memory"))
             upper = parse_quantity((rec.get("upperBound") or {}).get("memory"))
             flags = []
-            at_floor = target is not None and any(abs(target - f) < 1 for f in floors)
+            at_floor = target is not None and any(abs(target - f) < MI for f in floors)
             if target is not None and not at_floor:
                 if request is None:
                     flags.append("no-request")
