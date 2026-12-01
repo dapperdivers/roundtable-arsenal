@@ -1,21 +1,30 @@
 ---
 name: dapper-cluster
 description: >
-  Write and modify Kubernetes manifests for the dapper-cluster GitOps repository.
-  Enforces file naming, folder structure, Flux Kustomization patterns, HelmRelease
-  conventions, component reuse, and namespace layout. Use when creating new apps,
-  modifying existing deployments, adding HelmReleases, writing Flux Kustomizations,
-  adding ExternalSecrets, configuring VolSync backups, setting up Authentik auth,
-  configuring ingress (internal/external), or reviewing dapper-cluster PRs.
+  Write and modify Kubernetes manifests for the dapper-cluster GitOps repository
+  (Talos, Flux, app-template HelmReleases with chartRef to an OCIRepository,
+  Infisical ExternalSecrets, Envoy Gateway HTTPRoutes, Rook-Ceph, VolSync).
+  Covers file naming, folder structure, Flux Kustomizations, HelmRelease and
+  chart-source conventions, shared components and namespace layout. Use when
+  creating new apps, modifying deployments, adding HelmReleases or
+  OCIRepositories, writing Flux Kustomizations, adding ExternalSecrets,
+  configuring VolSync backups, exposing an app through a Gateway, adding
+  Authentik forward-auth, or reviewing dapper-cluster PRs.
   Triggers: "add an app", "deploy to cluster", "new helmrelease", "dapper-cluster",
   "homelab", "flux kustomization", "create namespace", "cluster manifest",
-  "volsync backup", "externalsecret", "security context", "ingress class",
-  "authentik auth".
+  "volsync backup", "externalsecret", "httproute", "gateway", "authentik auth".
 ---
 
 # dapper-cluster Conventions
 
-Repository: `repos/dapper-cluster`
+Repository: `dapperdivers/dapper-cluster` (Flux reconciles `kubernetes/` from
+`main`). Its `CLAUDE.md` and the manifests on `main` are the source of truth;
+where this skill and the repository disagree, the repository wins.
+
+Before pushing, run `task validate` in the repository: it renders each
+kustomization the branch touches (branch vs. merge base), runs
+`kubeconform -strict -ignore-missing-schemas` and `shellcheck`, and prints the
+rendered diff for the PR body. It needs no cluster access.
 
 ## Directory Layout
 
@@ -23,45 +32,128 @@ Repository: `repos/dapper-cluster`
 kubernetes/
 ├── apps/
 │   └── <namespace>/                    # e.g. media, ai, selfhosted
-│       ├── kustomization.yaml          # Lists all app ks.yaml + namespace.yaml
+│       ├── kustomization.yaml          # Lists namespace.yaml + every app's ks.yaml
 │       ├── namespace.yaml              # Namespace resource (name: _)
 │       └── <app-name>/
-│           ├── ks.yaml                 # Flux Kustomization (always at this level)
-│           └── app/                    # Primary manifests directory
-│               ├── kustomization.yaml  # Lists resources in this dir
-│               ├── helmrelease.yaml    # HelmRelease (inline values, NOT separate file)
+│           ├── ks.yaml                 # Flux Kustomization(s) for the app
+│           └── app/
+│               ├── kustomization.yaml  # Kustomize resource list
+│               ├── helmrelease.yaml    # HelmRelease (spec.chartRef → OCIRepository)
+│               ├── ocirepository.yaml  # Vendor chart source (not for app-template)
 │               └── externalsecret.yaml # ExternalSecret (if needed)
-├── bootstrap/                          # Talos + initial helmfile
-├── components/                         # Shared Flux components (rarely touched)
+├── bootstrap/
+│   ├── helmfile.yaml                   # Bootstrap helmfile
+│   ├── apps/helmfile.yaml              # Initial apps helmfile
+│   └── talos/                          # Talos config: nodes/, patches/, versions.yaml, render.sh
 └── flux/
-    ├── cluster/ks.yaml                 # Top-level cluster Kustomization
+    ├── cluster/ks.yaml                 # Top-level cluster Kustomizations
     ├── components/
-    │   ├── common/                     # Alerts, repos, SOPS, substitutions
-    │   ├── gatus/                      # Health check components
-    │   └── volsync/                    # Backup components (repository + operations)
+    │   ├── common/                     # alerts, repos (app-template), sops, substitutions
+    │   └── volsync/                    # repository + operations (backup components)
     └── meta/
-        └── repositories/helm/          # HelmRepository definitions
+        └── repositories/helm/          # Legacy HelmRepositories (emqx, kedacore, nats)
+```
+
+Shared components live only under
+`kubernetes/flux/components/`.
+
+## Chart Sources
+
+- **app-template** (most apps): `chartRef: {kind: OCIRepository, name: app-template}`.
+  The OCIRepository comes from the common component
+  (`kubernetes/flux/components/common/repos/app-template/ocirepository.yaml`),
+  which every namespace includes, so the app does not add its own.
+- **Vendor charts**: the app keeps an `ocirepository.yaml` next to its
+  `helmrelease.yaml` and points `chartRef` at it. Use the project's own OCI
+  chart when it publishes one; otherwise
+  `oci://ghcr.io/home-operations/charts-mirror/<chart>`. The chart version is
+  `spec.ref.tag` in `ocirepository.yaml`.
+- **Classic HelmRepositories are legacy.** Only emqx, keda and nats still use
+  `spec.chart.spec.sourceRef` to `kubernetes/flux/meta/repositories/helm/`
+  (agent-sandbox uses a `GitRepository`). Do not add new ones.
+
+Example `ocirepository.yaml` (from `kube-system/cilium/app/`):
+
+```yaml
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/source.toolkit.fluxcd.io/ocirepository_v1.json
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: cilium
+spec:
+  interval: 5m
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 1.20.5
+  url: oci://quay.io/cilium/charts/cilium
 ```
 
 ## File Naming Rules
 
 | File | Name | Notes |
 |------|------|-------|
-| Flux Kustomization | `ks.yaml` | ALWAYS `ks.yaml`, never `kustomization.yaml` at app level |
-| Kustomize manifest | `kustomization.yaml` | The Kustomize resource list inside `app/` dirs |
-| HelmRelease | `helmrelease.yaml` | Values INLINE, not in separate `helm-values.yaml` |
-| ExternalSecret | `externalsecret.yaml` | One per app, targets `<app>-secret` |
-| PVC | `pvc.yaml` | Only when not managed by VolSync/HelmRelease |
+| Flux Kustomization | `ks.yaml` | Always `ks.yaml` at `<namespace>/<app>/` |
+| Kustomize manifest | `kustomization.yaml` | Resource list in `app/` and other component dirs |
+| HelmRelease | `helmrelease.yaml` | Values inline, except the `helm-values.yaml` apps below |
+| Chart source | `ocirepository.yaml` | Vendor charts only; app-template comes from common |
+| Helm values file | `helm-values.yaml` + `kustomizeconfig.yaml` | Only for large infrastructure charts (see below) |
+| ExternalSecret | `externalsecret.yaml` | Usually targets `<app>-secret` |
+| HTTPRoute | `httproute.yaml` | Only when the route is not in app-template's `route:` values |
+| PVC | `pvc.yaml` | Only when not created by VolSync or the HelmRelease |
 | RBAC | `rbac.yaml` | ServiceAccount, Role, RoleBinding combined |
-| Namespace | `namespace.yaml` | At namespace level, `name: _` (rewritten by Flux) |
-| OCI Repository | `ocirepository.yaml` | Only if app needs its own (most use common component) |
+| Namespace | `namespace.yaml` | At namespace level, `name: _` (rewritten by kustomize) |
+| SOPS secret | `secret.sops.yaml` | Cluster-level secrets only; app secrets come from Infisical |
+| Prometheus rules | `prometheusrule.yaml` | Alongside the app |
 
 ### Naming Anti-Patterns — DO NOT
 
-- `helm-values.yaml` — inline values in `helmrelease.yaml`
-- `deployment.yaml` / `service.yaml` / `ingress.yaml` — use HelmRelease (app-template) instead of raw manifests
+- `deployment.yaml` / `service.yaml` / `ingress.yaml` for a new app — use an
+  app-template HelmRelease instead of raw manifests
+- `Ingress` resources at all — HTTP routing is Gateway API (Envoy Gateway)
 - `<app>-kustomization.yaml` — it's always `kustomization.yaml`
-- Suffixed variants like `pvc-direct.yaml`, `pvc-cephfs.yaml` — use `pvc.yaml` (one per concern)
+- A new HelmRepository under `flux/meta/repositories/helm/` — add an
+  `ocirepository.yaml` instead
+
+### helm-values.yaml (infrastructure charts only)
+
+Six HelmReleases keep their values in `helm-values.yaml`, because the same
+values also feed bootstrap or are very large: `kube-system/cilium/app`,
+`kube-system/coredns/app`, `cert-manager/cert-manager/app`,
+`external-secrets/external-secrets/app`, `flux-system/flux-operator/app` and
+`flux-system/flux-operator/instance`. The pattern:
+
+```yaml
+# app/kustomization.yaml
+configMapGenerator:
+  - name: cilium-helm-values
+    files:
+      - values.yaml=./helm-values.yaml
+configurations:
+  - kustomizeconfig.yaml
+```
+
+```yaml
+# app/kustomizeconfig.yaml — rewrites the hashed ConfigMap name into the HelmRelease
+---
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - path: spec/valuesFrom/name
+        kind: HelmRelease
+```
+
+```yaml
+# app/helmrelease.yaml
+  valuesFrom:
+    - kind: ConfigMap
+      name: cilium-helm-values
+```
+
+Every other app keeps its values inline under `spec.values`.
 
 ## Standard App Structure
 
@@ -93,46 +185,47 @@ spec:
   interval: 30m
   retryInterval: 1m
   timeout: 10m
+  postBuild:
+    substitute:
+      APP: *app
 ```
 
 #### dependsOn Common Targets
 
-Add these based on what the app needs:
-
 | Dependency | Namespace | When to add |
 |-----------|-----------|-------------|
-| `external-secrets-stores` | `external-secrets` | App has ExternalSecret (almost always) |
+| `external-secrets-stores` | `external-secrets` | App has an ExternalSecret |
 | `cloudnative-pg-cluster` | `database` | App uses PostgreSQL |
-| `volsync` | `volsync-system` | App uses VolSync backups |
-| `dragonfly-cluster` | `database` | App uses Dragonfly/Redis |
+| `dragonfly-cluster` | `database` | App uses Dragonfly (Redis) |
+| `emqx-cluster` | `database` | App uses MQTT |
+| `volsync` | `storage` | App uses VolSync backups |
+| `rook-ceph-cluster` | `rook-ceph` | App needs Ceph storage before it starts |
 
 #### VolSync Components
 
-Add when app needs persistent backup:
+Add when the app's PVC should be backed up (VolSync creates the PVC):
 
 ```yaml
+spec:
   components:
     - ../../../../flux/components/volsync/repository
     - ../../../../flux/components/volsync/operations
+  dependsOn:
+    - name: volsync
+      namespace: storage
   postBuild:
     substitute:
       APP: *app
-      VOLSYNC_CAPACITY: 5Gi    # 1Gi config-only, 5Gi default, 10-20Gi large DBs
+      VOLSYNC_CAPACITY: 5Gi
 ```
 
-#### Gatus Health Check Components
-
-Add when app has an ingress you want monitored:
-
-```yaml
-  components:
-    - ../../../../flux/components/gatus/guarded    # or gatus/external for public
-  postBuild:
-    substitute:
-      APP: *app
-      GATUS_SUBDOMAIN: <subdomain>                 # optional, overrides app name
-      GATUS_DOMAIN: ${SECRET_DOMAIN}               # match the app's domain var
-```
+Other substitutions the components read (all optional): `VOLSYNC_SCHEDULE`,
+`VOLSYNC_ACCESSMODES`, `VOLSYNC_STORAGECLASS`, `VOLSYNC_SNAPSHOTCLASS`,
+`VOLSYNC_COPYMETHOD`, `VOLSYNC_CACHE_CAPACITY`, `VOLSYNC_CACHE_STORAGECLASS`,
+`VOLSYNC_CACHE_ACCESSMODES`, `VOLSYNC_PUID`, `VOLSYNC_PGID`. See
+`kubernetes/flux/components/volsync/README.md` for their defaults. The
+HelmRelease then mounts it with `existingClaim: <app>`, and the namespace
+needs the `volsync.backube/privileged-movers: "true"` annotation.
 
 ### app/helmrelease.yaml (app-template pattern)
 
@@ -142,7 +235,7 @@ Add when app has an ingress you want monitored:
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: <app-name>
+  name: &app <app-name>
 spec:
   interval: 30m
   chartRef:
@@ -165,19 +258,18 @@ spec:
           app:
             image:
               repository: <image>
-              tag: <tag>
+              tag: <version>@sha256:<digest>
             env:
-              TZ: "${TIME_ZONE}"
+              TZ: ${TIME_ZONE}
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
               capabilities: { drop: ["ALL"] }
             resources:
               requests:
-                memory: 256Mi
-                cpu: 100m
+                cpu: 10m
               limits:
-                memory: 1Gi
+                memory: 256Mi
     defaultPodOptions:
       securityContext:
         runAsNonRoot: true
@@ -191,22 +283,13 @@ spec:
         controller: <app-name>
         ports:
           http:
-            port: 80
-    ingress:
+            port: &port 80
+    route:
       app:
-        annotations:
-          external-dns.alpha.kubernetes.io/target: "internal.${SECRET_DOMAIN}"
-        className: internal
-        hosts:
-          - host: &host "<app>.${SECRET_DOMAIN}"
-            paths:
-              - path: /
-                service:
-                  identifier: app
-                  port: http
-        tls:
-          - hosts: [*host]
-            secretName: ${SECRET_DOMAIN/./-}-tls
+        hostnames: ["<app>.${SECRET_DOMAIN}"]
+        parentRefs:
+          - name: internal
+            namespace: network
     persistence:
       config:
         existingClaim: <app-name>
@@ -214,40 +297,48 @@ spec:
         type: emptyDir
 ```
 
-### Ingress: Internal vs External
+### Exposing an App: Envoy Gateway
 
-| className | DNS Target | Use When |
-|-----------|-----------|----------|
-| `internal` | `internal.${DOMAIN}` | LAN-only access (most apps) |
-| `external` | `external.${DOMAIN}` | Public-facing via Cloudflare tunnel |
+HTTP routing is Gateway API with Envoy Gateway. TLS terminates at the
+Gateway, so routes carry no TLS settings. The Gateways are in
+`kubernetes/apps/network/envoy-gateway/gateway/`:
 
-The `external-dns.alpha.kubernetes.io/target` annotation **must match** the className:
-- `className: internal` → `internal.${SECRET_DOMAIN}`
-- `className: external` → `external.${SECRET_DOMAIN}`
+| Gateway (`parentRefs` name, namespace `network`) | Use when |
+|-----------|----------|
+| `internal` | LAN-only access (most apps) |
+| `external` | Public through the Cloudflare tunnel |
+| `media` | Direct WAN streaming (Plex), not through Cloudflare |
 
-### Domain Variables by Namespace
+external-dns takes the DNS target from the Gateway, so routes need no
+`external-dns` target annotation. Hostnames use the domain variables from
+the cluster substitutions: `${SECRET_DOMAIN}` (most apps),
+`${SECRET_DOMAIN_MEDIA}` (media), `${SECRET_DOMAIN_PERSONAL}` (personal apps
+such as resume); `${SECRET_DOMAIN_DIVING}` and `${SECRET_DOMAIN_WIFE}` exist
+for a few apps.
 
-| Namespace | Domain Variable | TLS Secret |
-|-----------|----------------|------------|
-| Most namespaces | `${SECRET_DOMAIN}` | `${SECRET_DOMAIN/./-}-tls` |
-| `media` | `${SECRET_DOMAIN_MEDIA}` | `${SECRET_DOMAIN_MEDIA/./-}-tls` |
-| Personal apps (resume) | `${SECRET_DOMAIN_PERSONAL}` | `${SECRET_DOMAIN_PERSONAL/./-}-tls` |
+### Authentik Forward-Auth
 
-Additional domains exist (`SECRET_DOMAIN_DIVING`, `SECRET_DOMAIN_WIFE`) but are rarely used for new apps.
-
-### Authentik Auth Annotations
-
-For apps that need SSO/auth protection, add to ingress annotations:
+For admin UIs and apps without their own login, annotate the route:
 
 ```yaml
-ingress:
-  app:
-    annotations:
-      authentik.home.arpa/internal: "true"
-      nginx.ingress.kubernetes.io/auth-signin: "https://<app>.${DOMAIN}/outpost.goauthentik.io/start?rd=$scheme://$http_host$escaped_request_uri"
+    route:
+      app:
+        annotations:
+          authentik.home.arpa/forward-auth: "true"
 ```
 
-Use this for admin UIs and apps without built-in auth (prowlarr, radarr, tdarr, bazarr, etc.).
+The Kyverno ClusterPolicy
+`kubernetes/apps/kyverno/kyverno/policies/httproute-authentik-forward-auth.yaml`
+generates the Envoy Gateway `SecurityPolicy` from that annotation. Kyverno
+skips `kube-system`, so routes there need a hand-written SecurityPolicy (see
+`kubernetes/apps/kube-system/cilium/app/securitypolicy.yaml`).
+
+### Gatus Monitoring
+
+Gatus endpoints are discovered from HTTPRoutes by gatus-sidecar. Each Gateway
+sets a base config in its `gatus.home-operations.com/endpoint` annotation;
+override per route with the same annotation on the route (e.g. a custom
+`path:` or alerts). There are no gatus Flux components.
 
 ### app/externalsecret.yaml
 
@@ -266,12 +357,12 @@ spec:
     name: <app-name>-secret
     template:
       engineVersion: v2
-      mergePolicy: Replace
       data:
         KEY_NAME: "{{ .INFISICAL_KEY }}"
   dataFrom:
     - find:
-        path: INFISICAL_KEY
+        name:
+          regexp: ^INFISICAL_KEY$
 ```
 
 #### ClusterSecretStore Variants
@@ -279,33 +370,18 @@ spec:
 | Store Name | Use When |
 |-----------|----------|
 | `infisical` | Default — most app secrets |
-| `infisical-postgres` | App needs PostgreSQL credentials + connection strings |
+| `infisical-postgres` | App needs PostgreSQL credentials |
 | `infisical-authentik` | App needs Authentik OAuth credentials |
+| `infisical-hass` | Home Assistant secrets |
+| `infisical-chelonian` | Chelonian apps' secrets |
 
-#### dataFrom Patterns
+#### PostgreSQL databases
 
-```yaml
-# Match by prefix (all keys starting with APP_)
-dataFrom:
-  - find:
-      name:
-        regexp: ^APP_.*
-
-# Match by exact path
-dataFrom:
-  - find:
-      path: SPECIFIC_KEY_NAME
-
-# Multiple sources combined
-dataFrom:
-  - find:
-      name:
-        regexp: ^ATUIN.*
-  - find:
-      path: POSTGRES_SUPER_USER
-  - find:
-      path: POSTGRES_SUPER_PASS
-```
+Apps that need a database on the shared CloudNative-PG cluster do not create
+it themselves: annotate the HelmRelease with `postgres-init.home.arpa/*`
+(`enabled`, `user-key`, `pass-key`, `dbname`, `secret-store`) and Kyverno
+(`kubernetes/apps/kyverno/kyverno/policies/postgres-init/`) injects the init
+container. See `kubernetes/apps/selfhosted/atuin/app/helmrelease.yaml`.
 
 ### app/kustomization.yaml
 
@@ -348,61 +424,53 @@ metadata:
     goldilocks.fairwinds.com/enabled: "true"
 ```
 
-Add `volsync.backube/privileged-movers: "true"` annotation if apps in namespace use VolSync.
+Add the `volsync.backube/privileged-movers: "true"` annotation if apps in the
+namespace use VolSync.
 
-## Common Components
+## Shared Components
 
-| Component | Path | Purpose |
+| Component | Path (from where it is used) | Purpose |
 |-----------|------|---------|
-| common | `../../flux/components/common` | Alerts, OCI repos (app-template), SOPS, cluster substitutions |
-| volsync/repository | `../../../../flux/components/volsync/repository` | VolSync PVC + PV for backups |
-| volsync/operations | `../../../../flux/components/volsync/operations` | ReplicationSource/Destination |
-| gatus/external | `../../../../flux/components/gatus/external` | External health check config |
-| gatus/guarded | `../../../../flux/components/gatus/guarded` | Auth-guarded health check config |
+| common | `../../flux/components/common` (namespace `kustomization.yaml`) | Alerts, app-template OCIRepository, SOPS, cluster substitutions |
+| volsync/repository | `../../../../flux/components/volsync/repository` (`ks.yaml`) | Restic repository PV/PVC |
+| volsync/operations | `../../../../flux/components/volsync/operations` (`ks.yaml`) | App PVC, ReplicationSource/Destination |
 
 ## Multi-Component Apps
 
-When an app has sub-components beyond `app/`, use named subdirectories with their own `kustomization.yaml`:
+When an app has parts beyond `app/`, use named subdirectories with their own
+`kustomization.yaml`, each referenced by its own Flux Kustomization in the
+app's `ks.yaml` (e.g. `envoy-gateway/{app,gateway}`,
+`flux-operator/{app,instance}`, `cert-manager/cert-manager/{app,tls}`):
 
 ```
 <app-name>/
-├── ks.yaml                    # May have multiple Kustomizations
-├── app/                       # Primary component
+├── ks.yaml                    # One Kustomization per component, with dependsOn between them
+├── app/
 │   ├── kustomization.yaml
 │   └── helmrelease.yaml
-├── cluster/                   # e.g. database cluster resource
-│   ├── kustomization.yaml
-│   └── cluster.yaml
-└── config/                    # e.g. additional ConfigMaps
+└── <component>/
     ├── kustomization.yaml
-    └── net-attach-main.yaml
+    └── <resources>.yaml
 ```
 
-Each subdirectory referenced by its own Flux Kustomization in `ks.yaml`.
+## Removing Apps
 
-## Archiving Apps
-
-Move to `.archive/` within the namespace directory. Remove from namespace `kustomization.yaml`.
-
-```
-<namespace>/
-├── .archive/
-│   └── <deprecated-app>/
-│       └── app/
-```
-
-Do NOT leave stale `-bak` suffixed directories (e.g. `archon-bak`).
+`main` keeps no `.archive/` directories. Remove an app by deleting its
+directory and its `ks.yaml` line from the namespace `kustomization.yaml`;
+git history keeps it.
 
 ## Key Rules
 
-1. **One `ks.yaml` per app** at `<namespace>/<app>/ks.yaml` — never deeper, never at namespace level
-2. **Inline HelmRelease values** — no `helm-values.yaml` files (exception: infrastructure charts like Cilium/CoreDNS where values are enormous)
-3. **Use app-template** for all standard apps — avoid raw Deployment/Service/Ingress manifests
-4. **YAML anchors** for DRY — `&app`, `&namespace`, `&host`, `&port` are idiomatic
-5. **Security context on every container** — `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities: { drop: ["ALL"] }`
-6. **Resource requests AND limits** on every container
-7. **`reloader.stakater.com/auto: "true"`** annotation on controllers using secrets/configmaps
-8. **Schema comments** at top of every YAML file (`# yaml-language-server: $schema=...`)
-9. **Common component** must be included in every namespace kustomization
-10. **ExternalSecret targets `<app>-secret`** — consistent naming, referenced via `envFrom` in HelmRelease
-11. **Match ingress class to DNS target** — `internal` ↔ `internal.${DOMAIN}`, `external` ↔ `external.${DOMAIN}`
+1. **`ks.yaml` at `<namespace>/<app>/ks.yaml`** — never at namespace level
+2. **`chartRef` to an `OCIRepository`** — app-template from common, vendor charts from the app's `ocirepository.yaml`; no new HelmRepositories
+3. **Inline HelmRelease values** — `helm-values.yaml` + `kustomizeconfig.yaml` only for the six infrastructure releases listed above
+4. **Use app-template** for standard apps — no raw Deployment/Service/Ingress
+5. **Gateway API routes** — `route:` in app-template values (or `httproute.yaml`) with `parentRefs` to `internal`, `external` or `media` in `network`
+6. **YAML anchors** for DRY — `&app`, `&namespace`, `&port` are idiomatic
+7. **Security context on every container** — `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities: { drop: ["ALL"] }`
+8. **Resource requests and a memory limit** on every container
+9. **`reloader.stakater.com/auto: "true"`** on controllers using secrets/configmaps
+10. **Schema comments** at the top of YAML files (`# yaml-language-server: $schema=...`)
+11. **Common component** in every namespace kustomization
+12. **Secrets from Infisical** via ExternalSecret targeting `<app>-secret`; SOPS only for cluster-level secrets
+13. **Run `task validate`** before pushing and paste its rendered diff into the PR
