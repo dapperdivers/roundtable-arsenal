@@ -41,6 +41,7 @@ roundtable-arsenal/
 │
 ├── infra/                     # Tristan — Infrastructure & cluster ops
 │   ├── flux-ops/              # Flux GitOps management
+│   ├── reviewing-renovate-prs/ # Review a dapper-cluster Renovate PR that does not auto-merge
 │   └── daily-ops-report/      # Infrastructure daily report
 │
 ├── home/                      # Bedivere — Household & life admin
