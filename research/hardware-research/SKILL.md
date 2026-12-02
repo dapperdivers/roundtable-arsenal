@@ -14,7 +14,7 @@ description: >
   digests, threat intel or general research.
 metadata:
   author: roundtable
-  version: "1.0"
+  version: "1.1"
   tier: research
 ---
 
