@@ -29,7 +29,7 @@ curl -sL -A "Knight-Agent/1.0" "https://example.com" \
 ## Tips
 
 - Some sites block automated fetches — the script uses a browser-like User-Agent
-- JavaScript-rendered pages won't work — use the browser skill for those
+- JavaScript-rendered pages won't work, and some sites refuse fetches (403, robots.txt). Look for the same facts elsewhere (the vendor's documentation, a PDF manual or datasheet, another site) and say which page could not be read
 - Output is truncated to avoid flooding context
 
 ## Scripts
