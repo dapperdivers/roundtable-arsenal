@@ -63,12 +63,14 @@ Filter and rank by relevance to Round Table domains (homelab, security, AI, spac
 ### 3. Nerd News & Culture
 Search for the latest in gaming, movies, TV, and cool tech. Derek is a nerd — this section should feel like the fun part of the briefing.
 
-```bash
-# Use web search to find trending nerd culture news
-bash /skills/shared/web-search/scripts/search.sh "gaming news today 2026"
-bash /skills/shared/web-search/scripts/search.sh "new movie trailer announcements 2026"
-bash /skills/shared/web-search/scripts/search.sh "cool tech gadgets edge of innovation 2026"
-bash /skills/shared/web-search/scripts/search.sh "TV show renewals cancellations 2026"
+Use the `search` tool (web-search MCP server) with `category: news` and
+`time_range: day` (or `month` for slower topics), for example:
+
+```
+search(query="gaming news", category="news", time_range="day")
+search(query="new movie trailer announcements", category="news", time_range="day")
+search(query="cool tech gadgets innovation", category="news", time_range="day")
+search(query="TV show renewals cancellations", category="news", time_range="day")
 ```
 
 **Topics to cover (pick 3-5 best):**

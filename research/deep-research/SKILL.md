@@ -17,10 +17,12 @@ A systematic approach to investigating complex questions with rigor and transpar
 
 ### 2. Initial Search (Breadth)
 - Cast a wide net with 3-5 varied search queries
-- Use SearXNG for aggregated results:
-  ```bash
-  curl -s "http://searxng.selfhosted.svc.cluster.local:8080/search?q=QUERY&format=json" | jq '.results[:10] | .[] | {title, url, content}'
+- Use the `search` tool (web-search MCP server; see `shared/web-search`):
   ```
+  search(query="QUERY", max_results=10)
+  ```
+  Pick a `category` where it fits: `it` for code, `science` for papers,
+  `news` (with `time_range`) for recent events.
 - Scan titles and snippets — identify promising sources
 - Note recurring themes, key authors, and organizations
 - Flag contradictions early

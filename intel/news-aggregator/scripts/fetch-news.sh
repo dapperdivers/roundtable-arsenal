@@ -8,6 +8,8 @@ HOURS=24
 CATEGORY="all"
 LIMIT=15
 
+# --hours is accepted for compatibility; the feeds are not filtered by date.
+# shellcheck disable=SC2034
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --hours) HOURS="$2"; shift 2 ;;
@@ -57,7 +59,8 @@ for FEED_URL in "${FEEDS[@]}"; do
 
   # Extract items (works for both RSS <item> and Atom <entry>)
   # Simple approach: extract title + link pairs
-  echo "$XML" | grep -oP '<item>.*?</item>|<entry>.*?</entry>' 2>/dev/null | head -5 | while read -r item; do
+  # Process substitution, not a pipe, so COUNT updates in this shell.
+  while read -r item; do
     [[ $COUNT -ge $LIMIT ]] && break
 
     title=$(echo "$item" | grep -oP '<title[^>]*>\K[^<]+' | head -1 | sed 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&#39;/'"'"'/g; s/&quot;/"/g')
@@ -70,26 +73,13 @@ for FEED_URL in "${FEEDS[@]}"; do
     echo "URL: ${link:-unknown}"
     echo "Source: $FEED_URL"
     COUNT=$((COUNT + 1))
-  done
+  done < <(echo "$XML" | grep -oP '<item>.*?</item>|<entry>.*?</entry>' 2>/dev/null | head -5 || true)
 done
 
-# If XML parsing got nothing, fall back to SearXNG
+# If no feed returned anything, say so and stop. The skill tells the knight to
+# use the search tool (category news) in that case; this script makes no
+# search requests of its own.
 if [[ $COUNT -eq 0 ]]; then
-  echo "# RSS parsing returned no results, falling back to SearXNG search"
-  SEARXNG="http://searxng.selfhosted.svc.cluster.local:8080"
-  for q in "technology news today" "cybersecurity news today" "gaming news today"; do
-    ENCODED=$(printf '%s' "$q" | sed 's/ /+/g')
-    curl -sf "${SEARXNG}/search?q=${ENCODED}&format=json" 2>/dev/null \
-      | grep -oP '"title"\s*:\s*"[^"]*"|"url"\s*:\s*"[^"]*"' \
-      | paste - - \
-      | head -3 \
-      | while IFS=$'\t' read -r t u; do
-        title=$(echo "$t" | sed 's/.*"title"\s*:\s*"//;s/"$//')
-        url=$(echo "$u" | sed 's/.*"url"\s*:\s*"//;s/"$//')
-        echo "---"
-        echo "Title: $title"
-        echo "URL: $url"
-        echo "Source: SearXNG ($q)"
-      done
-  done
+  echo "# RSS feeds returned no results; use the search tool with category news"
 fi
+exit 0
