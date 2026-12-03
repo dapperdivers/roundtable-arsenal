@@ -14,7 +14,7 @@ description: >
   digests, threat intel or general research.
 metadata:
   author: roundtable
-  version: "1.1"
+  version: "1.2"
   tier: research
 ---
 
@@ -98,11 +98,44 @@ supported CPUs, memory types: mark each such claim one of two ways.
 
 Manufacturer pages come first (the board's or chassis's specification
 page, the CPU support list, the card's datasheet). A search-result snippet
-is not "checked". When a manufacturer page cannot be read, say so and leave
-the claim marked `from memory`.
+is not "checked". When a manufacturer page cannot be read, look for the
+same facts elsewhere (section 4a); if nothing readable turns up, say so and
+leave the claim marked `from memory`.
 
 Check both ends: the part's own specification and the limit in the
 inventory note for the node it would go in.
+
+## 4a. When a page refuses the fetch tool
+
+Some pages cannot be read by the fetch tool: a 403, a robots.txt refusal,
+a page that comes back empty or as a bot check. On 2026-12-02 that happened
+with eBay, Supermicro, an NVIDIA support page, GovDeals, PublicSurplus and
+Reddit. Do not give up on the fact; give up on the page.
+
+1. **Search for the same document elsewhere** before you mark anything
+   unverifiable. The same facts usually exist in another form:
+   - the manufacturer's PDF manual or datasheet (search the model number
+     with `manual pdf` or `datasheet`); PDFs are often served from a
+     different host than the product page;
+   - the vendor's documentation or download site rather than its product
+     page;
+   - a reseller's or distributor's specification table for the same part
+     number.
+   A manufacturer's own PDF counts as `checked: <url>`. A reseller's table
+   is a secondary source: name it as such.
+2. **eBay listings: use the `deals` tool, not the fetch tool.** eBay pages
+   refuse the fetch tool; the `deals` tool returns the listings directly.
+3. **In the answer, name the source you actually used and the page you
+   could not read**: "Supermicro product page refused the fetch (403);
+   dimensions from the board's user manual PDF, page <n>: <url>". The page
+   that could not be read goes in **Could not verify**.
+4. **Never present a fact from a search snippet as if the page had been
+   read.** A snippet is not the page: a fact seen only in a snippet is
+   reported as "search snippet only, page not read" and stays `from memory`
+   for compatibility claims.
+
+Try a refused page once. Do not retry it with other tricks, and do not
+spend the task on it.
 
 ## 5. Support and end-of-life claims
 

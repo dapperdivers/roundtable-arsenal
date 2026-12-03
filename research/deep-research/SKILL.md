@@ -38,6 +38,23 @@ A systematic approach to investigating complex questions with rigor and transpar
 - Cross-reference claims across multiple sources
 - Document disagreements between sources
 
+#### When a page cannot be read
+Some pages refuse the fetch tool: a 403, a robots.txt refusal, an empty
+page or a bot check. Do not give up on the fact at that point:
+- **Search for the same document elsewhere**: the publisher's PDF version,
+  the official documentation site, an archived copy, a mirror, or another
+  source that reports the same primary material (a datasheet, a filing, a
+  paper's preprint on arXiv).
+- **Use a dedicated tool where one exists** (for example the `deals` tool
+  for eBay listings) instead of the fetch tool.
+- **In the answer, name the source actually used and the page that could
+  not be read.** Unreadable pages go under *Gaps & Limitations*.
+- **Never present a fact from a search snippet as if the page had been
+  read.** If a snippet is all you have, say "from search snippet only" and
+  lower the confidence.
+
+Try a refused page once; do not spend the task retrying it.
+
 ### 5. Synthesize
 - Organize findings by sub-question
 - Identify consensus vs. contested points
