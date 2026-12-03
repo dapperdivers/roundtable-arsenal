@@ -17,7 +17,7 @@ roundtable-arsenal/
 ├── shared/                    # Base capabilities (ALL knights)
 │   ├── daily-reports/         # Daily briefing templates
 │   ├── report-generator/      # Template-based report rendering
-│   ├── web-search/            # SearXNG metasearch
+│   ├── web-search/            # Web search via the web-search MCP tool
 │   └── web-fetch/             # URL content extraction
 │
 ├── security/                  # Galahad — Threat intel & security ops

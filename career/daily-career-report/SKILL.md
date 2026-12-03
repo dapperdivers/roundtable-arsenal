@@ -64,12 +64,12 @@ Flag interview prep status for each upcoming interview:
 **Priority:** `medium` (bump to `high` if dream company posts a role)
 
 The strategic landscape for target roles:
-- **New postings** — roles matching target criteria posted in last 24h (use SearXNG)
+- **New postings** — roles matching target criteria posted in last 24h (use the `search` tool, `time_range: day`)
 - **Salary signals** — any new compensation data for target positions/levels
 - **Hiring signals** — companies announcing growth, funding rounds, team expansions
 - **Industry developments** — sector news affecting target companies or roles
 
-**Data sources:** SearXNG searches for target role keywords, company career pages, industry news
+**Data sources:** `search` tool queries for target role keywords (`category: news` for company and industry news), company career pages, industry news
 
 ### 4. 💼 LinkedIn Battle Readiness
 **Priority:** `low` in active hunt mode (applications take precedence), `medium` in maintenance mode
@@ -164,7 +164,7 @@ Preparation is everything. Let's make today count. ⚔️
 
 1. Check campaign tracker / memory files for application status
 2. Check calendar for upcoming interviews (flag anything within 72h)
-3. Run SearXNG searches for target role keywords and company news
+3. Search with the `search` tool (web-search MCP server) for target role keywords and company news; read promising results with `web-fetch`
 4. Check LinkedIn data if accessible (profile views, engagement)
 5. Review yesterday's activity log for wins & momentum
 6. Compile, prioritize, generate JSON per shared contract
@@ -198,7 +198,7 @@ Preparation is everything. Let's make today count. ⚔️
       "title": "Market Intelligence",
       "priority": "high",
       "content": "**Dream company alert:** CloudScale posted Sr. Platform Engineer overnight...",
-      "data_sources": ["SearXNG", "Company Careers Page"],
+      "data_sources": ["Web search", "Company Careers Page"],
       "confidence": "high"
     },
     {
